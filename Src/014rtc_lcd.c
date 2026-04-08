@@ -18,6 +18,7 @@
 
 #define SYSTICK_TIM_CLK 16000000UL
 #define MESSAGE_COUNT	5
+#define SCREEN_CHANGE_COUNT 30
 
 USART_Handle_t USART2Handle;
 
@@ -27,6 +28,11 @@ RTC_date_t current_date;
 uint8_t single_byte;
 uint16_t rx_idx = 0;
 uint32_t wait_timer = 0; // Non-blocking bekleme için
+
+uint8_t screen_change=0;//30 saniyede bir ekran score ile saat arası geçiş yapması için
+uint8_t screen_change_flag=0;
+
+uint8_t scores[2]={0,0};//team1 score:scores[0] ,team2 score:scores[1]
 
 
 uint8_t day,date,month,year,hours,minutes,seconds;
@@ -85,6 +91,26 @@ void USART2_Inits(void){
 
 
 	USART_Init(&USART2Handle);
+}
+
+void GPIO_ScoreButtonInits(void){
+
+	GPIO_Handle_t GpioIButton;
+
+	GpioIButton.pGPIOx=GPIOA;
+	GpioIButton.GPIO_PinConfig.GPIO_PinNumber=GPIO_PIN_NUMBER_5;
+	GpioIButton.GPIO_PinConfig.GPIO_PinMode=GPIO_MODE_IT_RT;
+	GpioIButton.GPIO_PinConfig.GPIO_PinPuPdControl=GPIO_PIN_PD;
+	GpioIButton.GPIO_PinConfig.GPIO_PinSpeed=GPIO_SPEED_HS;
+
+	GPIO_Init(&GpioIButton);
+
+	GpioIButton.GPIO_PinConfig.GPIO_PinNumber=GPIO_PIN_NUMBER_0;
+	GpioIButton.GPIO_PinConfig.GPIO_PinPuPdControl=GPIO_PIN_NONE;
+	GPIO_Init(&GpioIButton);
+
+
+
 }
 
 void delay(void){
@@ -170,8 +196,14 @@ char * date_to_string(RTC_date_t *date){
 
 int main (void){
 
+	GPIO_PeripheralClockControl(GPIOA, ENABLE);
+	GPIO_ScoreButtonInits();
 	USART2_GPIOInits();
 	USART2_Inits();
+	GPIO_IRQPriorityConfig(IRQ_NO_EXTI9_5, 15);
+	GPIO_IRQConfig(IRQ_NO_EXTI9_5, ENABLE);
+	GPIO_IRQPriorityConfig(IRQ_NO_EXTI0, 15);
+	GPIO_IRQConfig(IRQ_NO_EXTI0, ENABLE);
 	USART_IRQInterruptConfig(IRQ_NO_USART2, ENABLE);
 	USART_PeripheralControl(USART2, ENABLE);
 
@@ -310,6 +342,13 @@ int main (void){
 	ds1307_set_current_time(&current_time);
 	ds1307_set_current_date(&current_date);
 
+
+	//ekleme
+	lcd_display_clear();
+	lcd_display_return_home();
+
+	//ekleme son
+
  	while(1);
 
 	return 0;
@@ -322,6 +361,8 @@ void SysTick_Handler(void){
 	lcd_display_clear();
 	lcd_display_return_home();
 
+	screen_change++;
+	if(!screen_change_flag){
 	char *am_pm;
 
 	if(current_time.time_format != TIME_FORMAT_24H){
@@ -342,6 +383,33 @@ void SysTick_Handler(void){
 	lcd_send_char('<');
 	lcd_print_string(get_day_of_week(current_date.day));
 	lcd_send_char('>');
+	}
+	else{
+		//scoreboard
+
+		char buffer[20];
+		lcd_print_string("TEAM1 ");
+		sprintf(buffer, "%d", scores[0]);
+		lcd_print_string(buffer);
+		lcd_send_char('-');
+		sprintf(buffer, "%d", scores[1]);
+		lcd_print_string(buffer);
+		lcd_print_string(" TEAM2");
+
+		lcd_set_cursor(2, 6);
+		sprintf(buffer, "%d", current_time.minutes);
+		lcd_print_string(buffer);
+		lcd_send_char(':');
+		sprintf(buffer, "%d", current_time.seconds);
+		lcd_print_string(buffer);
+	}
+
+	if(screen_change >= SCREEN_CHANGE_COUNT){
+		screen_change = 0;
+		screen_change_flag = screen_change_flag ^ 1;
+	}
+
+
 }
 
 void USART2_IRQHandler(void){
@@ -351,24 +419,6 @@ void USART2_IRQHandler(void){
 
 
 void USART_ApplicationEventCallback(USART_Handle_t *pUSARTHandle, uint8_t AppEv) {
-    /*if(AppEv == USART_EV_RX_CMPLT) {
-        if (rx_idx < sizeof(rx_buf) - 1) {
-            rx_buf[rx_idx++] = single_byte;
-            rx_buf[rx_idx] = '\0';
-        }
-
-        // STRATEJİ: Mesajın bittiğini anlamlı kelimelerle kontrol et
-        if (strstr(rx_buf, "OK\r\n") ||
-            strstr(rx_buf, "ERROR\r\n") ||
-            strstr(rx_buf, "WIFI GOT IP\r\n") ||
-            strstr(rx_buf, "+CIPSNTPTIME:")) {
-
-            rxCmplt = ENABLE; // Ana döngüye "tamamdır" de
-        } else {
-            // Henüz anahtar kelime gelmedi, dinlemeye devam et
-            USART_ReceiveDataIT(pUSARTHandle, &single_byte, 1);
-        }
-    }*/
 
     if(AppEv == USART_EV_RX_CMPLT) {
             if (rx_idx < sizeof(rx_buf) - 1) {
@@ -538,5 +588,19 @@ uint8_t get_day_num(char *day_str) {
     if (strcmp(day_str, "Sat") == 0) return SATURDAY;
     if (strcmp(day_str, "Sun") == 0) return SUNDAY;
     return 0; // Hata durumu
+
+}
+
+void EXTI9_5_IRQHandler(void){
+
+	scores[0]++;
+	GPIO_IRQHandling(GPIO_PIN_NUMBER_5);
+
+}
+
+void EXTI0_IRQHandler(void){
+
+	scores[1]++;
+	GPIO_IRQHandling(GPIO_PIN_NUMBER_0);
 
 }
