@@ -1,0 +1,7 @@
+.metadata/
+RemoteSystemsTempFiles/
+*.log
+Debug/
+Release/
+.settings/
+EOF
