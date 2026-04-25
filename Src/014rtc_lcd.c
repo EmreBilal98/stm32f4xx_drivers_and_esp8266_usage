@@ -16,9 +16,13 @@
 
 
 
-#define SYSTICK_TIM_CLK 16000000UL
-#define MESSAGE_COUNT	5
+#define SYSTICK_TIM_CLK 	16000000UL
+#define MESSAGE_COUNT		5
 #define SCREEN_CHANGE_COUNT 30
+
+#define HOST 				"192.168.1.13"
+#define COMPANY_ID			1
+#define PITCH_ID			1
 
 USART_Handle_t USART2Handle;
 
@@ -54,7 +58,15 @@ typedef enum {
     STATE_ERROR
 } ESP_State_t;
 
+typedef enum {
+    STATE_CONNECTION,
+    STATE_ACK,
+    STATE_SEND,
+	STATE_FAILURE
+} TIMESTAMP_Send_t;
+
 ESP_State_t current_state = STATE_ATE0;
+TIMESTAMP_Send_t current_send_state = STATE_CONNECTION;
 
 //reply from arduino will be stored here
 char rx_buf[1024];
@@ -433,6 +445,9 @@ void USART_ApplicationEventCallback(USART_Handle_t *pUSARTHandle, uint8_t AppEv)
             else if (current_state == STATE_GET_TIME && strlen((char*)rx_buf)==37) {
                 rxCmplt = 1; // Zaman bilgisi gelmeye başladı, durabiliriz
             }
+            else if (current_send_state == STATE_ACK && strstr((char*)rx_buf,">")){
+            	rxCmplt = 1; // ack_geldi
+            }
             else {
                 // Hiçbir anahtar kelime yoksa dinlemeye devam et
                 USART_ReceiveDataIT(pUSARTHandle, &single_byte, 1);
@@ -591,9 +606,92 @@ uint8_t get_day_num(char *day_str) {
 
 }
 
+void timestamp_send_api(){
+	//{"pitch_id": 1, "datetime_from_st": "%/%/% %:%:%", "user_id": 1}
+	char con_server[128],msg_pck[128],http_request[512];
+
+	int con_len=sprintf(con_server,"AT+CIPSTART=\"TCP\",\"%s\",8000\r\n",HOST);
+
+	char ack[32];
+
+	int msg_len=sprintf(msg_pck,"{\"pitch_id\": %d,\"datetime_from_st\":\"%d/%d/%d %d:%d:%d\",\"user_id\":%d }",PITCH_ID,current_date.date,current_date.month,current_date.year,
+																						(current_time.time_format & (current_time.hours!=12))?current_time.hours+12:current_time.hours,
+																						current_time.minutes,current_time.seconds,COMPANY_ID);
+	int request_len = sprintf(http_request,
+	        "POST /api/records HTTP/1.1\r\n"
+	        "Host: %s:8000\r\n"
+	        "Content-Type: application/json\r\n"
+	        "Content-Length: %d\r\n"
+	        "\r\n"
+	        "%s\r\n",
+	        HOST, msg_len, msg_pck);
+
+	int ack_len=sprintf(ack, "AT+CIPSEND=%d\r\n", request_len);
+
+
+	if (current_send_state == STATE_CONNECTION) {
+		    rx_idx = 0; memset(rx_buf, 0, 1024); rxCmplt = DISABLE;
+		    USART_ReceiveDataIT(&USART2Handle, &single_byte, 1);
+
+		    USART_SendData(&USART2Handle, (uint8_t *)con_server, con_len);
+		    printf("Transmitted: %s", con_server);
+		    printf("Transmitted: %s", ack);
+		    printf("Transmitted: %s", http_request);
+
+		    uint32_t timeout = 30000000;
+		    while(rxCmplt != ENABLE && --timeout);
+
+		    if(rxCmplt == ENABLE) {
+		    	current_send_state = STATE_ACK; // Başarılı, sıradakine geç
+		    } else {
+		    	printf("State %d Timeout!\n", current_send_state);
+		    	current_send_state = STATE_FAILURE;
+		    }
+		}
+
+		if (current_send_state == STATE_ACK) {
+		    rx_idx = 0; memset(rx_buf, 0, 1024); rxCmplt = DISABLE;
+		    USART_ReceiveDataIT(&USART2Handle, &single_byte, 1);
+
+		    USART_SendData(&USART2Handle, (uint8_t *)ack, ack_len);
+		    printf("Transmitted: %s", ack);
+
+		    uint32_t timeout = 30000000;
+		    while(rxCmplt != ENABLE && --timeout);
+
+		    if(rxCmplt == ENABLE) {
+		    	current_send_state = STATE_SEND; // Başarılı, sıradakine geç
+		    } else {
+		    	printf("State %d Timeout!\n", current_send_state);
+		    	current_send_state = STATE_FAILURE;
+		    }
+		}
+
+		if (current_send_state == STATE_SEND) {
+		    rx_idx = 0; memset(rx_buf, 0, 1024); rxCmplt = DISABLE;
+		    USART_ReceiveDataIT(&USART2Handle, &single_byte, 1);
+
+		    USART_SendData(&USART2Handle, (uint8_t *)http_request, request_len);
+		    printf("Transmitted: %s", http_request);
+
+		    uint32_t timeout = 30000000;
+		    while(rxCmplt != ENABLE && --timeout);
+
+		    if(rxCmplt == ENABLE) {
+		    	current_send_state = STATE_CONNECTION; // Başarılı, sıradakine geç
+		    } else {
+		    	printf("State %d Timeout!\n", current_send_state);
+		    	current_send_state = STATE_FAILURE;
+		    }
+		}
+
+
+}
+
 void EXTI9_5_IRQHandler(void){
 
 	scores[0]++;
+	timestamp_send_api();
 	GPIO_IRQHandling(GPIO_PIN_NUMBER_5);
 
 }
@@ -601,6 +699,7 @@ void EXTI9_5_IRQHandler(void){
 void EXTI0_IRQHandler(void){
 
 	scores[1]++;
+	timestamp_send_api();
 	GPIO_IRQHandling(GPIO_PIN_NUMBER_0);
 
 }
