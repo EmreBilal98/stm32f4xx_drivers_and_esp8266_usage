@@ -20,9 +20,12 @@
 #define MESSAGE_COUNT		5
 #define SCREEN_CHANGE_COUNT 30
 
-#define HOST 				"192.168.1.13"
-#define COMPANY_ID			1
+#define HOST 				"192.168.1.24"
+#define COMPANY_ID			2
 #define PITCH_ID			1
+
+#define TEAM_1				1
+#define TEAM_2				2
 
 USART_Handle_t USART2Handle;
 
@@ -606,7 +609,7 @@ uint8_t get_day_num(char *day_str) {
 
 }
 
-void timestamp_send_api(){
+void timestamp_send_api(uint8_t team_id){
 	//{"pitch_id": 1, "datetime_from_st": "%/%/% %:%:%", "user_id": 1}
 	char con_server[128],msg_pck[128],http_request[512];
 
@@ -614,7 +617,7 @@ void timestamp_send_api(){
 
 	char ack[32];
 
-	int msg_len=sprintf(msg_pck,"{\"pitch_id\": %d,\"datetime_from_st\":\"%d/%d/%d %d:%d:%d\",\"user_id\":%d }",PITCH_ID,current_date.date,current_date.month,current_date.year,
+	int msg_len=sprintf(msg_pck,"{\"pitch_id\": %d,\"team_id\": %d,\"datetime_from_st\":\"%d/%d/%d %d:%d:%d\",\"user_id\":%d}",PITCH_ID,team_id,current_date.date,current_date.month,current_date.year,
 																						(current_time.time_format & (current_time.hours!=12))?current_time.hours+12:current_time.hours,
 																						current_time.minutes,current_time.seconds,COMPANY_ID);
 	int request_len = sprintf(http_request,
@@ -622,8 +625,9 @@ void timestamp_send_api(){
 	        "Host: %s:8000\r\n"
 	        "Content-Type: application/json\r\n"
 	        "Content-Length: %d\r\n"
+			"Connection: close\r\n"
 	        "\r\n"
-	        "%s\r\n",
+	        "%s",
 	        HOST, msg_len, msg_pck);
 
 	int ack_len=sprintf(ack, "AT+CIPSEND=%d\r\n", request_len);
@@ -691,7 +695,7 @@ void timestamp_send_api(){
 void EXTI9_5_IRQHandler(void){
 
 	scores[0]++;
-	timestamp_send_api();
+	timestamp_send_api(TEAM_1);
 	GPIO_IRQHandling(GPIO_PIN_NUMBER_5);
 
 }
@@ -699,7 +703,7 @@ void EXTI9_5_IRQHandler(void){
 void EXTI0_IRQHandler(void){
 
 	scores[1]++;
-	timestamp_send_api();
+	timestamp_send_api(TEAM_2);
 	GPIO_IRQHandling(GPIO_PIN_NUMBER_0);
 
 }
