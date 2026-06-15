@@ -5,3 +5,21 @@ Debug/
 Release/
 .settings/
 EOF
+
+# ====================================================================
+# 🎯 ÖZEL OLARAK YOK SAYILAN TEST VE SÜRÜCÜ DOSYALARI
+# ====================================================================
+001led_toggle.c
+002led_buttonControl.c
+003led_buttonControl_ext.c
+004led_buttonControl_ext_interrupt.c
+005_spi_helloWorld.c
+006spi_arduino_txOnly.c
+007spi_arduino_txRx.c
+008spi_message_receive_it.c
+009i2c_message_send.c
+010i2c_message_send_receive.c
+011i2c_message_send_receiveIT.c
+012usart_arduino_send.c
+013usart_case.c
+
